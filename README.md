@@ -34,14 +34,16 @@ and its menu bar icon shows which apps are listening right now.
   and the menu bar icon (`mic.slash` muted, `mic.fill` live and in use).
 - **Exact restore.** Mics without a mute switch are silenced by setting their input volume to zero,
   and their previous level is restored when you unmute.
-- **Never stuck muted.** Quitting Hush, including `kill` or logging out, unmutes everything.
+- **Never stuck muted, never overrides you.** Quitting Hush (including `kill` or logging out) unmutes
+  what Hush muted. Hush only ever reverses its own changes, so a mic you muted yourself, or with a
+  headset button, stays muted when Hush goes live.
 - Shortcut presets (⌃⌥M, ⌃⌥Space, ⇧⌘0, F5, F19), "start muted", open at login, no Dock icon.
 
 ## Install
 
 **Download:** get `Hush.zip` from the [latest release](https://github.com/monsefknk/Hush/releases/latest),
-unzip it and move **Hush.app** to Applications. The first time, right-click it and choose **Open**
-(see Known limitations).
+unzip it and move **Hush.app** to Applications. The app isn't notarized yet, so the first time macOS
+will block it: open **System Settings → Privacy & Security** and click **Open Anyway** (see Known limitations).
 
 **Homebrew:** a cask is on the roadmap.
 
@@ -67,7 +69,8 @@ MacBook Air Microphone: muted ✓, restored ✓
   settable mute switch, and `kAudioDevicePropertyVolumeScalar` otherwise. Hush never reads audio, so it
   needs **no microphone permission**.
 - **Enforcement** is a pure planning function, `MuteBook.plan(devices)`: given the devices' current
-  state, it returns the changes needed. It's idempotent, so Hush runs it after *every* device,
+  state, it returns the changes needed. While muted it silences everything and records each switch it
+  flips. When going live it reverses only those, so it never unmutes a mic someone else muted. It's idempotent, so Hush runs it after *every* device,
   mute or volume change notification. A raised volume gets lowered again, and a new device gets
   muted. Volumes Hush lowered are saved by device UID (stable across reconnects), so a crash can't lose them.
 - **Who's listening** reads the HAL's process objects (`kAudioHardwarePropertyProcessObjectList`,
@@ -78,7 +81,7 @@ MacBook Air Microphone: muted ✓, restored ✓
   Accessibility permission. A small state machine (`HotkeyGesture`) flips on key-down, so you're
   heard instantly, and the release decides whether the flip sticks. Key-repeat is ignored.
 
-The logic lives in `HushKit`. **15 tests** cover it:
+The logic lives in `HushKit`. **19 tests** cover it:
 
 ```bash
 cd HushKit && swift test
@@ -106,7 +109,7 @@ open Hush.xcodeproj
 ## Known limitations
 
 - **Not signed or notarized.** CI builds are ad-hoc signed, so Gatekeeper warns on first launch:
-  right-click → Open, or run `xattr -dr com.apple.quarantine /Applications/Hush.app`.
+  use **Open Anyway** in System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Hush.app`.
   Notarization needs a paid Apple Developer account.
 - **Some devices can't be muted.** Continuity (iPhone) microphones expose neither a mute switch nor
   an input volume. Hush lists them as "can't be muted" rather than pretending.
