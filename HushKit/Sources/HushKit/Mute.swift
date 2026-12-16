@@ -39,25 +39,46 @@ public enum Change: Sendable, Equatable {
     case setVolume(device: UInt32, volume: Float)
 }
 
-/// What Hush remembers between launches: whether it's muted, and the input volumes it turned down
-/// on devices that have no mute switch, so it can put them back exactly.
+/// What Hush remembers between launches: whether it's muted, which mute switches it turned on, and the
+/// input volumes it turned down on devices without a switch. Hush only ever undoes its own changes, so a mic
+/// you muted yourself (or with a headset button) stays muted when Hush goes live.
 public struct MuteBook: Codable, Sendable, Equatable {
     public var muted: Bool
     public var savedVolumes: [String: Float]
+    /// UIDs of devices whose mute switch Hush turned on.
+    public var mutedSwitches: Set<String>
 
-    public init(muted: Bool = false, savedVolumes: [String: Float] = [:]) {
+    public init(muted: Bool = false, savedVolumes: [String: Float] = [:], mutedSwitches: Set<String> = []) {
         self.muted = muted
         self.savedVolumes = savedVolumes
+        self.mutedSwitches = mutedSwitches
     }
 
-    /// The changes that bring every device in line with `muted`. Idempotent: devices already in the
-    /// right state produce no change, so it's safe to call whenever anything changes (a new headset,
-    /// or a call app raising the input volume behind Hush's back).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        muted = try c.decode(Bool.self, forKey: .muted)
+        savedVolumes = try c.decodeIfPresent([String: Float].self, forKey: .savedVolumes) ?? [:]
+        mutedSwitches = try c.decodeIfPresent(Set<String>.self, forKey: .mutedSwitches) ?? []
+    }
+
+    /// The changes that bring the devices in line with `muted`. Idempotent: devices already in the right
+    /// state produce no change, so it's safe to call whenever anything changes (a new headset, or a call
+    /// app turning the mic back on behind Hush's back).
+    ///
+    /// - Muted: every device is silenced, and Hush notes each change it makes.
+    /// - Live: Hush reverses only what it noted. Anything muted by someone else is left alone.
     public mutating func plan(_ devices: [InputDevice]) -> [Change] {
         var changes: [Change] = []
         for d in devices {
             if d.hasMuteSwitch {
-                if d.isMuted != muted { changes.append(.setMute(device: d.id, muted: muted)) }
+                if muted {
+                    if !d.isMuted {
+                        changes.append(.setMute(device: d.id, muted: true))
+                        mutedSwitches.insert(d.uid)
+                    }
+                } else if mutedSwitches.remove(d.uid) != nil, d.isMuted {
+                    changes.append(.setMute(device: d.id, muted: false))
+                }
             } else if d.hasVolume {
                 let v = d.volume ?? 0
                 if muted {

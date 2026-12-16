@@ -53,6 +53,37 @@ final class MuteTests: XCTestCase {
         XCTAssertEqual(book.plan([airpods]), [.setMute(device: 120, muted: true)])
     }
 
+    func testLiveHushLeavesAnOutsideMuteAlone() {
+        var book = MuteBook(muted: false)
+        var headsetMuted = builtIn; headsetMuted.isMuted = true
+        XCTAssertEqual(book.plan([headsetMuted]), [], "a mic muted by the user or a headset button stays muted")
+    }
+
+    func testMicMutedBeforeHushStaysMutedAfterUnmute() {
+        var alreadyMuted = builtIn; alreadyMuted.isMuted = true
+        var book = MuteBook(muted: true)
+        XCTAssertEqual(book.plan([alreadyMuted]), [])
+        XCTAssertTrue(book.mutedSwitches.isEmpty, "Hush didn't mute it, so it won't unmute it")
+        book.muted = false
+        XCTAssertEqual(book.plan([alreadyMuted]), [])
+    }
+
+    func testUnmuteReversesOnlyHushsOwnSwitches() {
+        var book = MuteBook(muted: true)
+        XCTAssertEqual(book.plan([builtIn]), [.setMute(device: 82, muted: true)])
+        XCTAssertEqual(book.mutedSwitches, ["BuiltInMicrophoneDevice"])
+        book.muted = false
+        var nowMuted = builtIn; nowMuted.isMuted = true
+        XCTAssertEqual(book.plan([nowMuted]), [.setMute(device: 82, muted: false)])
+        XCTAssertTrue(book.mutedSwitches.isEmpty)
+    }
+
+    func testOldSavedBookWithoutSwitchesStillDecodes() throws {
+        let old = Data(#"{"muted":true,"savedVolumes":{"a":0.5}}"#.utf8)
+        let book = try JSONDecoder().decode(MuteBook.self, from: old)
+        XCTAssertEqual(book, MuteBook(muted: true, savedVolumes: ["a": 0.5]))
+    }
+
     func testIsSilent() {
         var d = builtIn
         XCTAssertFalse(d.isSilent)
@@ -64,7 +95,7 @@ final class MuteTests: XCTestCase {
     }
 
     func testBookRoundTripsThroughJSON() throws {
-        let book = MuteBook(muted: true, savedVolumes: ["a": 0.5])
+        let book = MuteBook(muted: true, savedVolumes: ["a": 0.5], mutedSwitches: ["b"])
         let back = try JSONDecoder().decode(MuteBook.self, from: JSONEncoder().encode(book))
         XCTAssertEqual(back, book)
     }
